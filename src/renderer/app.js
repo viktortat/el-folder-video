@@ -2527,6 +2527,10 @@
       if (event.code === "Minus" || event.code === "NumpadSubtract") { event.preventDefault(); zoomCutBar(tab, player, 2); return; }
     }
     var step = tab.seconds; var target = null;
+    // Мелкие шаги стрелок: Alt — 5 с, Ctrl — 1 с, Ctrl+Alt — 1 кадр.
+    if (event.ctrlKey && event.altKey) step = CUT_FRAME_STEP;
+    else if (event.altKey) step = 5;
+    else if (event.ctrlKey) step = 1;
     if (event.key === " ") {
       if (event.repeat) { event.preventDefault(); return; }
       if (event.target instanceof Element && event.target.closest("button, a, [role='button'], video")) return;
