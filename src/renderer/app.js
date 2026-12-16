@@ -1370,7 +1370,7 @@
     if (target.type === "video") {
       if (typeof target.folderPath !== "string") return;
       await loadFolder(target.folderPath);
-      openVideoByPath(target.path);
+      openVideoByPath(target.path, target.time);
     }
   });
   async function scanCurrentFolder() {
@@ -1444,7 +1444,7 @@
     });
   }
 
-  function openVideoByPath(filePath) { var video = state.files.find(function(item) { return item.path === filePath; }); if (video) openVideo(video); }
+  function openVideoByPath(filePath, time) { var video = state.files.find(function(item) { return item.path === filePath; }); if (video) openVideo(video, time); }
   function playerVideoList() { return filteredFiles(); }
   function playerVideoIndex(tab) { return playerVideoList().findIndex(function(item) { return item.path === tab.video.path; }); }
   function adjacentPlayerVideo(tab, direction) {
@@ -1565,15 +1565,17 @@
     setPlayerVideo(tab, nextVideo);
     render();
   }
-  function openVideo(video) {
+  function openVideo(video, time) {
     var previous = active(); if (previous && previous.type === "player" && previous.video.path !== video.path) flushPlayerNotes(previous);
     rememberRecentVideo(video);
     for (var ti = 0; ti < state.tabs.length; ti++) {
       if (state.tabs[ti].type === "player" && state.tabs[ti].video.path === video.path) {
+        if (time > 0) state.tabs[ti].currentTime = time;
         state.activeTab = state.tabs[ti].id; render(); return;
       }
     }
     var tab = createPlayerTab(video);
+    if (time > 0) tab.currentTime = time;
     state.tabs.push(tab); state.activeTab = tab.id; render();
   }
   function createPlayerTab(video) {

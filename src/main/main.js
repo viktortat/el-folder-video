@@ -402,6 +402,8 @@ function createWindow() {
 }
 
 async function getLaunchTarget(argv) {
+  // --at=<секунды> передаёт Окошко, чтобы видео открылось на том же моменте.
+  const at = Number(argv.find(item => typeof item === 'string' && item.startsWith('--at='))?.slice(5)) || 0;
   for (const candidate of argv.slice(1).reverse()) {
     if (typeof candidate !== 'string' || candidate.startsWith('-')) continue;
     const link = parseVideoLink(candidate);
@@ -418,7 +420,7 @@ async function getLaunchTarget(argv) {
       if (targetPath === app.getAppPath()) continue;
       const stat = await lstat(targetPath);
       if (stat.isDirectory()) return { type: 'folder', path: targetPath };
-      if (stat.isFile() && VIDEO_EXTENSIONS.has(path.extname(targetPath).toLowerCase())) return { type: 'video', path: targetPath, folderPath: path.dirname(targetPath) };
+      if (stat.isFile() && VIDEO_EXTENSIONS.has(path.extname(targetPath).toLowerCase())) return { type: 'video', path: targetPath, folderPath: path.dirname(targetPath), time: at };
     } catch {}
   }
   return null;
