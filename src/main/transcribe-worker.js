@@ -113,6 +113,9 @@ async function run({ dll, model, media }) {
   }
 }
 
+// Родитель прерван (Ctrl+C в консольном режиме) — не продолжаем распознавание впустую.
+process.on('disconnect', () => process.exit(1));
+
 run(JSON.parse(process.argv[2]))
   .then(result => { send({ done: result }); process.exit(0); })
   .catch(error => { send({ error: String(error && error.message || error) }); process.exit(1); });

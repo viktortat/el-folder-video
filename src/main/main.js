@@ -1,5 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain, shell, nativeImage, Menu, clipboard, safeStorage, net } = require('electron');
-const { lstat,stat, rename, copyFile, unlink, readFile, writeFile, mkdir, rm, mkdtemp } = require('node:fs/promises');
+const { lstat,stat, rename, copyFile, unlink, readFile, writeFile, mkdir, rm, mkdtemp, readdir } = require('node:fs/promises');
 const { createWriteStream } = require('node:fs');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
@@ -25,6 +25,8 @@ const { listDirectory } = require('./dir-list');
 const { normalizePublishedDate } = require('../shared/published-date-core');
 const { PeakCollector, SAMPLE_RATE, BINS_PER_SECOND } = require('../shared/waveform-core');
 const { RELEASES_API, compareVersions, latestRelease } = require('./update-core');
+const { parseCliArgs, runCli } = require('./cli-transcribe');
+const { installCommand, uninstallCommand } = require('./cli-command');
 const { srtSegments, transcriptBatches, normalizeSummary, FRAME_COUNT, frameTimes, parseVideoLink, parseRegValue, playerLaunch, safeNoteName, buildObsidianArticle, buildObsidianAddendum } = require('./summary-core');
 
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.avi', '.mkv', '.m4v', '.ogv']);
@@ -199,6 +201,7 @@ async function offerLegacyTranscriptMigration() {
   for (const window of BrowserWindow.getAllWindows()) if (!window.webContents.isDestroyed()) window.webContents.send('folder-video:settings-changed', appSettings);
 }
 
+if (process.platform === 'win32' && process.argv.includes('--squirrel-uninstall')) uninstallCommand(process.execPath);
 if (require('electron-squirrel-startup')) app.quit();
 
 // Match the AppUserModelID written by Squirrel into Start menu and taskbar shortcuts.
@@ -1667,7 +1670,43 @@ ipcMain.handle('folder-video:confirm-close-settings', async event => {
   return ['save', 'discard', 'cancel'][result.response];
 });
 
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
+// Транскрибация из командной строки: без окна, без блокировки единственного экземпляра.
+const cliOptions = parseCliArgs(process.argv);
+
+async function runTranscribeCli() {
+  process.stdout.on('error', () => {});
+  process.stderr.on('error', () => {});
+  await loadSettings();
+  openMetadataStore();
+  // С --json в stdout идёт только итоговый JSON, ход работы — в stderr.
+  const stream = cliOptions.json ? process.stderr : process.stdout;
+  return runCli(cliOptions, {
+    transcriptDirectory: transcriptDirectory(),
+    log: line => stream.write(`${line}\n`),
+    writeJson: report => process.stdout.write(`${JSON.stringify(report, null, 2)}\n`),
+    now: Date.now,
+    lstat,
+    scan: scanFolder,
+    isVideo: filePath => VIDEO_EXTENSIONS.has(path.extname(filePath).toLowerCase()),
+    listNames: () => readdir(transcriptDirectory()).catch(() => []),
+    paths: transcriptPaths,
+    loadTranscript,
+    checkEnvironment: async () => {
+      const environment = environmentStatus(appSettings);
+      if (!environment.libraryFound) return 'Не найдена библиотека распознавания. Скачайте её в настройках, раздел «Транскрибация».';
+      if (!environment.modelFound) return 'Модель распознавания не найдена. Скачайте её или укажите файл в настройках, раздел «Транскрибация».';
+      try { await runCapture('ffmpeg', ['-version']); } catch { return 'ffmpeg не найден в PATH. Установите ffmpeg или добавьте его в PATH.'; }
+      return '';
+    },
+    transcribe: (filePath, onProgress) => {
+      const sender = { isDestroyed: () => false, send: (_channel, progress) => onProgress(progress.percent) };
+      return runTranscript({ sender }, filePath, `cli-${Date.now()}`);
+    },
+    summarize: runSummary
+  });
+}
+
+const gotSingleInstanceLock = Boolean(cliOptions) || app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
@@ -1675,6 +1714,16 @@ if (!gotSingleInstanceLock) {
 }
 
 app.whenReady().then(async () => {
+  if (cliOptions) {
+    let exitCode = 2;
+    try { exitCode = await runTranscribeCli(); }
+    catch (error) { process.stderr.write(`Ошибка: ${error.stack || error.message}\n`); }
+    // Дожидаемся отправки вывода в канал, иначе конец отчёта может потеряться.
+    await new Promise(resolve => process.stdout.write('', resolve));
+    await new Promise(resolve => process.stderr.write('', resolve));
+    app.exit(exitCode);
+    return;
+  }
   Menu.setApplicationMenu(null);
   if (app.isPackaged) app.setAsDefaultProtocolClient('folder-video');
   const launchTarget = await getLaunchTarget(process.argv);
@@ -1687,6 +1736,8 @@ app.whenReady().then(async () => {
   openMetadataStore();
   openCutUndoStore();
   createWindow();
+  // Команда folder-video-transcribe: создаётся и обновляется при запуске установленной версии, не во время событий Squirrel.
+  if (process.platform === 'win32' && app.isPackaged && !process.argv.some(item => item.startsWith('--squirrel-') && item !== '--squirrel-firstrun')) installCommand(process.execPath);
   setTimeout(() => { offerLegacyTranscriptMigration().catch(() => {}); }, 1500);
   const updateTimer = setTimeout(() => { if (appSettings.autoUpdate) void checkForUpdate(false); }, 10000);
   updateTimer.unref();

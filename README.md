@@ -61,6 +61,38 @@ Settings use the same dark or light palette and purple accent as the rest of the
 5. Add notes and tags in the metadata panel, then save them.
 6. For timed notes, pause at the desired moment and type below the player. In the Notes panel, edit the full text with `[m:ss]` headers and `---` separator lines; changes save automatically. The editor starts collapsed; the button beside its heading expands it, while the note links remain visible in time order. Click a note in the list to seek to its time and return focus to the playback control, so Space pauses the video.
 
+## Transcribing from the command line
+
+The installed Windows app sets up the `folder-video-transcribe` command itself: it works from any folder in bash (Git Bash), PowerShell and `cmd`, with no repository or Python.
+
+```bash
+folder-video-transcribe .
+folder-video-transcribe 'k:/Videos/Course' --recursive --summary
+```
+
+The command lives in `%LOCALAPPDATA%\folder_video\bin`; this folder is added to the user `PATH` when the app starts and removed on uninstall. Reopen the terminal after the first installation. The portable build has no command.
+
+The scripts below are for working from the repository.
+
+Transcribe a video file or a folder without opening the window. Settings (transcripts folder, model, DeepSeek key) come from the app, and files get the same names as with the button.
+
+```powershell
+.\scripts\transcribe.ps1 "D:\Videos\lesson.mp4"
+.\scripts\transcribe.ps1 "D:\Videos" -Recursive -Summary
+uv run scripts/transcribe_folder.py "D:\Videos"
+```
+
+The app itself accepts `folder-video.exe --transcribe <file or folder>... [--recursive] [--force] [--summary] [--json]` (PowerShell waits for it only inside a pipeline, so the script is more convenient).
+
+- Up-to-date transcripts are skipped; `--force` transcribes again.
+- `--summary` creates the AI summary: the transcript text is sent to DeepSeek.
+- `--recursive` includes subfolders.
+- For every video the names and full paths of its files (`.srt`, `.txt`, `.json`, summary, notes) are printed, marked as created, updated, renamed or already present. The temporary `.lock` is not listed.
+- `--json` prints only the final report to stdout; progress goes to stderr.
+- Exit code: `0` success, `1` some videos failed, `2` cannot start (bad arguments, missing model, library or `ffmpeg`).
+
+The scripts look for the app in this order: `-Exe` / `--exe` or `FOLDER_VIDEO_EXE`, an installed version that has this mode, the build in `out\`.
+
 ## Supported files and limits
 
 Folder-video scans `mp4`, `webm`, `mov`, `avi`, `mkv`, `m4v`, and `ogv` files. Whether a file plays also depends on its codec support in Chromium.
