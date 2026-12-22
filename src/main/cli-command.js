@@ -31,7 +31,18 @@ function shimFiles({ version, exe }) {
       'exit /b %FV_EXIT%',
       ''
     ].join('\r\n'),
-    [COMMAND_NAME]: `#!/bin/sh\nexec "$(dirname -- "$0")/../${version}/${exe}" --transcribe "$@"\n`
+    // Git Bash в окне консоли (Windows Terminal) тоже читает cp866; trap возвращает страницу и после Ctrl+C.
+    [COMMAND_NAME]: [
+      '#!/bin/sh',
+      "codepage=$(chcp.com 2>/dev/null | tr -dc '0-9')",
+      'if [ -n "$codepage" ]; then',
+      '  trap \'chcp.com "$codepage" >/dev/null\' EXIT',
+      "  trap 'exit 130' INT TERM",
+      '  chcp.com 65001 >/dev/null',
+      'fi',
+      `"$(dirname -- "$0")/../${version}/${exe}" --transcribe "$@"`,
+      ''
+    ].join('\n')
   };
 }
 
