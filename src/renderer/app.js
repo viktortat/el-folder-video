@@ -1647,9 +1647,9 @@
     tab.metadataStatus = "ready"; tab.metadata = metadataCopy(result.metadata); tab.metadataDraft = metadataCopy(result.metadata); tab.metadataDirty = false; tab.metadataRequestId = null; if (active() === tab) renderMetadataContent(tab);
   }
   async function saveMetadata(tab) {
-    var result = await window.folderVideo.saveMetadata(tab.metadataDraft); if (result.error) { notice(result.error); return; }
+    var sentHash = tab.metadataDraft.contentHash; var result = await window.folderVideo.saveMetadata(tab.metadataDraft); if (result.error) { notice(result.error); return; }
     var saved = metadataCopy(result.metadata);
-    state.tabs.forEach(function(other) { if (other.type === "player" && other.metadata && other.metadata.contentHash === saved.contentHash) { other.metadata = metadataCopy(saved); other.metadataDraft = metadataCopy(saved); other.metadataDirty = false; } });
+    state.tabs.forEach(function(other) { if (other.type === "player" && other.metadata && (other.metadata.contentHash === saved.contentHash || other.metadata.contentHash === sentHash)) { other.metadata = metadataCopy(saved); other.metadataDraft = metadataCopy(saved); other.metadataDirty = false; } });
     notice("Метаданные сохранены", true); renderMetadataContent(tab);
   }
   function sanitizeMarkdown(html) {

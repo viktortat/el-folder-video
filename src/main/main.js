@@ -1059,6 +1059,11 @@ ipcMain.handle('folder-video:metadata-template', async () => {
 
 ipcMain.handle('folder-video:metadata-save', async (_event, metadata) => {
   const error = validateMetadata(metadata);
+  if (!error) {
+    let hash = metadata.contentHash;
+    for (let step = 0; step < 10 && rewrittenHashes.has(`${hash}|${metadata.originalFileName}`); step++) hash = rewrittenHashes.get(`${hash}|${metadata.originalFileName}`);
+    metadata = { ...metadata, contentHash: hash };
+  }
   try { const saved = error ? null : await metadataStore.save(metadata); if (saved) transcriptStore.forgetAll(); return error ? { error } : { metadata: saved }; } catch (saveError) { return { error: saveError.message }; }
 });
 
@@ -1141,9 +1146,29 @@ function propertyWriter(url, published) {
     ? writeAuthorUrl(target, url, published, { timesFrom })
     : writePublishedDate(target, published, { timesFrom });
 }
-// Общий хвост записи: содержимое файла изменилось — сбросить кэш имени транскрипции, сохранить копию даты.
+// Запись свойств меняет хэш содержимого: транскрипция, заметки и метаданные должны остаться при файле.
+const rewrittenHashes = new Map(); // «старый хэш|имя файла» -> новый: открытая вкладка ещё держит старый
+async function captureBeforeRewrite(filePath) {
+  await (notesSaveJobs.get(filePath) || Promise.resolve()).catch(() => {});
+  return transcriptStore.prepareFile(filePath).catch(() => null);
+}
+async function followRewrite(filePath, before) {
+  if (!before) return;
+  try {
+    const after = await transcriptStore.rebase(filePath, before);
+    if (after.sha256 === before.sha256) return;
+    const name = path.basename(filePath);
+    await metadataStore.copy(before.sha256, after.sha256, name);
+    rewrittenHashes.set(`${before.sha256}|${name}`, after.sha256);
+  } catch (error) { console.error('Не удалось перепривязать данные видео:', error.message); }
+}
+async function rewriteVideo(filePath, write) {
+  const before = await captureBeforeRewrite(filePath);
+  try { return await write(); }
+  finally { await followRewrite(filePath, before); }
+}
+// Общий хвост записи: сохранить копию даты и собрать ответ интерфейсу.
 async function finishPropertyWrite(filePath, url, published, result) {
-  if (url) transcriptStore.forget(filePath);
   if (published) storePublishedDate(filePath, published, Boolean(url));
   const warnings = [];
   if (url && !published) warnings.push('Дату публикации получить не удалось');
@@ -1152,7 +1177,7 @@ async function finishPropertyWrite(filePath, url, published, result) {
 }
 async function writeYoutubeLink(filePath, url) {
   const published = await fetchPublishedDate(url);
-  return finishPropertyWrite(filePath, url, published, await propertyWriter(url, published)(filePath));
+  return finishPropertyWrite(filePath, url, published, await rewriteVideo(filePath, () => propertyWriter(url, published)(filePath)));
 }
 // Дата публикации по ссылке — сетевой запрос (yt-dlp, секунды); идёт отдельно, пока плеер спокойно играет.
 ipcMain.handle('folder-video:youtube-published', async (_event, url) => {
@@ -1175,12 +1200,15 @@ ipcMain.handle('folder-video:youtube-write', async (_event, filePath, url, publi
     if (!link && !date) return { error: 'Нечего записывать' };
     const write = propertyWriter(link, date);
     if (staged) return { token: (await propertyStaging.stage(filePath, write, { url: link, published: date })).token };
-    return await finishPropertyWrite(filePath, link, date, await write(filePath));
+    return await finishPropertyWrite(filePath, link, date, await rewriteVideo(filePath, () => write(filePath)));
   } catch (error) { return { error: error.message }; }
 });
 ipcMain.handle('folder-video:youtube-commit', async (_event, token) => {
   try {
+    const staged = propertyStaging.items.get(String(token));
+    const before = staged ? await captureBeforeRewrite(staged.filePath) : null;
     const { filePath, result, meta } = await propertyStaging.commit(String(token));
+    await followRewrite(filePath, before);
     return await finishPropertyWrite(filePath, meta.url, meta.published, result);
   } catch (error) { return { error: error.message }; }
 });
@@ -1194,7 +1222,7 @@ ipcMain.handle('folder-video:youtube-batch-item', async (_event, filePath) => {
       if (current.published) return { status: 'skipped' };
       const published = await fetchPublishedDate(current.url);
       if (!published) return { status: 'error', error: 'Дату публикации получить не удалось' };
-      await writePublishedDate(filePath, published);
+      await rewriteVideo(filePath, () => writePublishedDate(filePath, published));
       storePublishedDate(filePath, published, false);
       return { status: 'date', url: current.url, published };
     }

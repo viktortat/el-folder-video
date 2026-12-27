@@ -187,3 +187,47 @@ test('кэш хэшей: повторное открытие не читает �
   await again.prepare(file, stat);
   assert.equal(reads, 1);
 });
+
+test('запись свойств в видео: набор с тем же именем получает новый хэш и остаётся актуальным', async () => {
+  const { root, dir, store } = setup({ getSourceInfo: async () => ({ youtubeId: 'AAAAAAAAAAA' }) });
+  const file = path.join(root, 'a.mp4');
+  const stat = makeVideo(file);
+  await store.write(file, stat, [{ start: 0, end: 1, text: 'привет' }], 'm.gguf');
+  const before = await store.prepare(file, stat);
+  // Тот же размер и mtime: кэш «путь|размер|mtime» не должен скрыть новое содержимое.
+  makeVideo(file, 'VIDEO');
+  const after = await store.rebase(file, before);
+  assert.notStrictEqual(after.sha256, before.sha256);
+  assert.strictEqual((await store.readOwn(file, fs.lstatSync(file))).available, true);
+  assert.strictEqual(fs.readdirSync(dir).some(name => name.startsWith('file-')), false);
+});
+
+test('запись свойств в видео без кода ролика: транскрипция и заметки переезжают на новое имя', async () => {
+  const { root, dir, store } = setup();
+  const file = path.join(root, 'a.mp4');
+  const stat = makeVideo(file);
+  await store.write(file, stat, [{ start: 0, end: 1, text: 'привет' }], 'm.gguf');
+  const before = await store.prepare(file, stat);
+  fs.writeFileSync(store.paths(file).notesPath, '[0:01]\nзаметка\n');
+  makeVideo(file, 'video+props');
+  const after = await store.rebase(file, before);
+  assert.notStrictEqual(after.stem, before.stem);
+  assert.strictEqual((await store.readOwn(file, fs.lstatSync(file))).available, true);
+  assert.strictEqual(fs.existsSync(path.join(dir, `${after.stem}.notes.md`)), true);
+  assert.strictEqual(fs.existsSync(path.join(dir, `${before.stem}.notes.md`)), false);
+});
+
+test('запись свойств: чужая транскрипция ролика под новым именем не переписывается', async () => {
+  let id = '';
+  const { root, dir, store } = setup({ getSourceInfo: async () => (id ? { youtubeId: id } : null) });
+  const file = path.join(root, 'a.mp4');
+  const stat = makeVideo(file);
+  await store.write(file, stat, [{ start: 0, end: 1, text: 'привет' }], 'm.gguf');
+  const before = await store.prepare(file, stat);
+  const foreign = JSON.stringify({ version: 3, source: { kind: 'youtube', id: 'AAAAAAAAAAA', url: 'u', title: 't' }, transcript: { model: 'x', createdAt: '2026-01-01T00:00:00.000Z', createdBy: 'youtube-radar' }, translations: {} });
+  fs.writeFileSync(path.join(dir, 'yt-AAAAAAAAAAA.json'), foreign);
+  id = 'AAAAAAAAAAA';
+  makeVideo(file, 'video+props');
+  await store.rebase(file, before);
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'yt-AAAAAAAAAAA.json'), 'utf8'), foreign);
+});

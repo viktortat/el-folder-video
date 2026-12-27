@@ -100,6 +100,20 @@ function createTranscriptStore({ getDirectory, appId = 'folder-video', hashFile 
     if (next.length !== list.length) await writeUnmigrated(next);
   }
 
+  // Приводит манифест набора к версии 3 с текущими путём, размером и хэшем видео.
+  async function refreshManifest(target, info, filePath, stat) {
+    try {
+      const manifest = core.readManifest(await readJson(target.manifestPath));
+      if (!manifest) return;
+      const next = core.buildManifest({
+        source: core.fileManifestSource({ filePath, size: stat.size, mtimeMs: stat.mtimeMs, sha256: info.sha256, youtubeId: info.youtubeId }),
+        model: manifest.transcript.model, engine: manifest.transcript.engine || 'parakeet-tdt', language: manifest.transcript.language,
+        createdAt: manifest.transcript.createdAt, createdBy: manifest.transcript.createdBy || appId, translations: manifest.translations, variant: info.variant
+      });
+      await atomicWrite(target.manifestPath, `${JSON.stringify(next, null, 2)}\n`);
+    } catch { /* манифеста нет */ }
+  }
+
   // Переименовывает набор файлов; существующие файлы нового имени не перезаписываются.
   // Манифест при этом приводится к версии 3, путь в манифесте и сводке обновляется.
   async function moveSet(fromStem, toStem, info, filePath, stat) {
@@ -113,17 +127,8 @@ function createTranscriptStore({ getDirectory, appId = 'folder-video', hashFile 
       try { await rename(from, to); result.moved++; } catch { result.conflicts.push(suffix); }
     }
     const target = pathsForStem(directory, toStem);
-    try {
-      const manifest = core.readManifest(await readJson(target.manifestPath));
-      if (manifest) {
-        const next = core.buildManifest({
-          source: core.fileManifestSource({ filePath, size: stat.size, mtimeMs: stat.mtimeMs, sha256: info.sha256, youtubeId: info.youtubeId }),
-          model: manifest.transcript.model, engine: manifest.transcript.engine || 'parakeet-tdt', language: manifest.transcript.language,
-          createdAt: manifest.transcript.createdAt, createdBy: manifest.transcript.createdBy || appId, translations: manifest.translations, variant: info.variant
-        });
-        await atomicWrite(target.manifestPath, `${JSON.stringify(next, null, 2)}\n`);
-      }
-    } catch { /* манифеста нет */ }
+    // Чужой манифест под новым именем (например, транскрипция от Radar) не переписывается.
+    if (!result.conflicts.includes('.json')) await refreshManifest(target, info, filePath, stat);
     try {
       const summary = await readJson(target.summaryPath);
       if (typeof summary.filePath === 'string') { summary.filePath = filePath; await atomicWrite(target.summaryPath, `${JSON.stringify(summary, null, 2)}\n`); }
@@ -188,6 +193,34 @@ function createTranscriptStore({ getDirectory, appId = 'folder-video', hashFile 
   }
 
   async function prepareFile(filePath) { return prepare(filePath, await lstat(filePath)); }
+
+  // В самом видео переписаны свойства (ссылка, дата): звук и картинка те же, а хэш содержимого новый.
+  // before — результат prepare() до записи. Набор следует за файлом: манифест получает новый хэш, при смене имени набор переименовывается.
+  async function rebase(filePath, before) {
+    // Свойства могут записаться без изменения размера, а mtime восстанавливается — кэш хэшей этого файла недействителен.
+    const cache = await loadHashCache();
+    for (const key of [...cache.keys()]) if (key.startsWith(`${filePath}|`)) { cache.delete(key); hashCacheDirty = true; }
+    resolved.delete(filePath);
+    const stat = await lstat(filePath);
+    const info = await prepare(filePath, stat);
+    if (info.sha256 === before.sha256) return info;
+    const directory = getDirectory();
+    let manifest = null;
+    try { manifest = core.readManifest(await readJson(pathsForStem(directory, before.stem).manifestPath)); } catch { /* только заметки или набора нет */ }
+    const source = manifest && manifest.source;
+    const owned = Boolean(source) && source.kind === 'file' && source.sha256 === before.sha256;
+    // Набор делит копия того же видео по другому пути — он остаётся ей.
+    if (owned && source.path !== filePath && await exists(source.path)) return info;
+    if (before.stem === info.stem) { if (owned) await refreshManifest(pathsForStem(directory, info.stem), info, filePath, stat); }
+    else if (owned || (!manifest && core.parseStem(before.stem)?.kind === 'file')) await moveSet(before.stem, info.stem, info, filePath, stat);
+    // Под новым именем уже был набор этого же файла — его манифест тоже должен получить новый хэш.
+    try {
+      const target = pathsForStem(directory, info.stem);
+      const existing = core.readManifest(await readJson(target.manifestPath));
+      if (existing?.source.kind === 'file' && existing.source.sha256 === before.sha256) await refreshManifest(target, info, filePath, stat);
+    } catch { /* манифеста нет */ }
+    return info;
+  }
 
   // Транскрипция самого видео: { available, srt, srtPath } | { available: false, stale? } | { error }.
   async function readOwn(filePath, stat) {
@@ -335,7 +368,7 @@ function createTranscriptStore({ getDirectory, appId = 'folder-video', hashFile 
   function forget(filePath) { resolved.delete(filePath); }
   function forgetAll() { resolved.clear(); }
 
-  return { stemFor, paths, youtubePaths, atomicWrite, read, readOwn, prepare, prepareFile, forget, forgetAll, write, acquireLock, listStoreFiles, moveStoreFiles, signatureOf, migrateAll, listUnmigrated: readUnmigrated, adoptUnmigrated, retryUnmigrated, legacyStemFor };
+  return { stemFor, paths, youtubePaths, atomicWrite, read, readOwn, prepare, prepareFile, rebase, forget, forgetAll, write, acquireLock, listStoreFiles, moveStoreFiles, signatureOf, migrateAll, listUnmigrated: readUnmigrated, adoptUnmigrated, retryUnmigrated, legacyStemFor };
 }
 
 module.exports = { createTranscriptStore, youtubeIdFromUrl };
