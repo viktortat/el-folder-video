@@ -501,7 +501,7 @@
     var moveItem = recentMoves
       ? '<div class="ctx-sub-wrap"><button data-action="move" aria-haspopup="true" class="has-sub">Перенести в другую папку</button><div class="ctx-submenu" role="menu" aria-label="Последние папки">' + recentMoves + '</div></div>'
       : '<button data-action="move">Перенести в другую папку</button>';
-    menu.innerHTML = playerActions + '<button data-action="copy-name">Скопировать название без расширения</button><button data-action="copy">Скопировать полный путь к файлу</button><button data-action="shortcut">Сделать ссылку на файл в папке</button><div class="sep"></div>' + moveItem + '<button class="danger" data-action="delete">Удалить видео</button>';
+    menu.innerHTML = playerActions + '<button data-action="open-okoshko">Открыть с помощью Окошка</button><div class="sep"></div><button data-action="copy-name">Скопировать название без расширения</button><button data-action="copy">Скопировать полный путь к файлу</button><button data-action="shortcut">Сделать ссылку на файл в папке</button><div class="sep"></div>' + moveItem + '<button class="danger" data-action="delete">Удалить видео</button>';
     menu.querySelectorAll('.ctx-sub-wrap').forEach(function(wrap) {
       wrap.addEventListener('mouseenter', function() {
         var sub = wrap.querySelector('.ctx-submenu');
@@ -519,6 +519,8 @@
           moveFile(filePath, btn.dataset.dir);
         } else if (btn.dataset.action === 'screenshot' && playerTab && player) {
           takeVideoScreenshot(playerTab, player);
+        } else if (btn.dataset.action === 'open-okoshko') {
+          openInOkoshko(filePath);
         } else if (btn.dataset.action === 'copy-name') {
           copyVideoNameByPath(filePath);
         } else if (btn.dataset.action === 'copy') {
@@ -542,6 +544,10 @@
       if (mr.right > window.innerWidth) menu.style.left = (window.innerWidth - mr.width - 4) + 'px';
       if (mr.bottom > window.innerHeight) menu.style.top = (window.innerHeight - mr.height - 4) + 'px';
     });
+  }
+  async function openInOkoshko(filePath) {
+    var error = await window.folderVideo.openInOkoshko(filePath);
+    if (error) notice("Не удалось открыть в okoshko: " + error);
   }
   async function createFileShortcut(filePath) {
     var result = await window.folderVideo.createFileShortcut(filePath);
@@ -2074,10 +2080,7 @@
         document.querySelectorAll(".playback-rate").forEach(function(rateButton) { rateButton.classList.toggle("is-active", rateButton === button); });
       });
     });
-    $("#openOkoshko").addEventListener("click", async function() {
-      var error = await window.folderVideo.openInOkoshko(tab.video.path);
-      if (error) notice("Не удалось открыть в okoshko: " + error);
-    });
+    $("#openOkoshko").addEventListener("click", function() { openInOkoshko(tab.video.path); });
     $("#openExternal").addEventListener("click", async function() {
       var error = await window.folderVideo.openInSystemPlayer(tab.video.path);
       if (error) notice("Не удалось открыть внешний плеер: " + error);
