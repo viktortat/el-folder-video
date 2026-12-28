@@ -126,6 +126,15 @@
     activity.querySelector(".update-activity-text").textContent = downloading ? status.percent + "%" : (status.busy ? status.message : "");
   }
   window.folderVideo.onUpdateStatus(showUpdateStatus);
+  appVersion.addEventListener("dblclick", async function() {
+    if (updateStatus.busy) return;
+    try {
+      var status = await window.folderVideo.checkForUpdate();
+      showUpdateStatus(status);
+      // Подвал показывает только идущую работу, поэтому итог проверки выводится уведомлением.
+      if (!status.busy && status.message) notice(status.message, !status.error);
+    } catch (error) { notice("Не удалось проверить обновление: " + (error.message || error)); }
+  });
   window.folderVideo.getUpdateState().then(showUpdateStatus).catch(function() {});
   window.folderVideo.onPrepareUpdate(async function() {
     if (state.cutJob || state.speedUp || state.transcript || state.youtubeBusy.size || state.youtubeBatch) throw new Error("Дождитесь завершения обработки видео и повторите обновление.");

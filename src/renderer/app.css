@@ -29,6 +29,7 @@ body.light .tabs-list-item:hover { background:#edf1f7; } body.light .tabs-list-i
 .tabbar-home { align-self:center; flex:0 0 30px; width:30px; height:30px; border:1px solid #303946; border-radius:6px; background:#1a1f27; color:#c4cde0; cursor:pointer; font-size:16px; line-height:1; margin-left:8px; margin-right:4px; }.tabbar-home:hover { color:#fff; border-color:#8060d0; background:#252b35; } .tabbar-home svg { display:block; margin:4px auto 0; }
 .tabbar-favorites { align-self:center; flex:0 0 auto; margin-right:7px; }
 .app-version-bar { flex:0 0 20px; display:flex; justify-content:flex-end; align-items:center; padding:0 16px; border-top:1px solid var(--line); color:#69768b; background:#15191f; font:9px "DM Mono",monospace; letter-spacing:.04em; }
+.app-version-bar #appVersion { cursor:pointer; user-select:none; }
 .app-version-bar #updateActivity { margin-left:10px; display:inline-flex; align-items:center; gap:6px; color:var(--ink); }
 .app-version-bar #updateActivity[hidden] { display:none; }
 .app-version-bar #updateActivity.is-downloading { height:16px; padding:0 8px; border:1px solid var(--line); border-radius:5px; background:var(--panel-2); color:var(--accent-2); font-size:10px; }
