@@ -116,7 +116,14 @@
     }
     var text = $("#updateStatus");
     if (text) { text.textContent = status.message || "Проверить наличие новой версии Folder-video"; text.classList.toggle("error", status.error); }
-    $("#updateActivity").textContent = status.busy ? status.message : "";
+    var activity = $("#updateActivity");
+    var downloading = status.busy && typeof status.percent === "number";
+    activity.hidden = !status.busy;
+    activity.title = status.busy ? status.message : "";
+    activity.setAttribute("aria-label", activity.title);
+    activity.classList.toggle("is-downloading", downloading);
+    activity.querySelector(".update-thermo-fill").style.width = (downloading ? status.percent : 0) + "%";
+    activity.querySelector(".update-activity-text").textContent = downloading ? status.percent + "%" : (status.busy ? status.message : "");
   }
   window.folderVideo.onUpdateStatus(showUpdateStatus);
   window.folderVideo.getUpdateState().then(showUpdateStatus).catch(function() {});

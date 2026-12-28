@@ -211,8 +211,8 @@ Menu.setApplicationMenu(null);
 let updateState = { busy: false, message: '', error: false };
 let updatePreparation = null;
 
-function setUpdateState(busy, message, error = false) {
-  updateState = { busy, message, error };
+function setUpdateState(busy, message, error = false, percent = null) {
+  updateState = { busy, message, error, percent };
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send('folder-video:update-status', updateState);
   }
@@ -278,7 +278,7 @@ async function installUpdate(release, updateExe) {
   const log = path.join(app.getPath('userData'), 'update-error.txt');
   let handedOff = false;
   try {
-    setUpdateState(true, `Загрузка обновления ${release.version}…`);
+    setUpdateState(true, `Загрузка обновления ${release.version}…`, false, 0);
     const signal = AbortSignal.timeout(10 * 60 * 1000);
     const response = await net.fetch(release.url, { headers: { 'User-Agent': 'Folder-video' }, signal });
     if (!response.ok || !response.body) throw new Error(`Не удалось скачать установщик: HTTP ${response.status}`);
@@ -292,7 +292,7 @@ async function installUpdate(release, updateExe) {
       const percent = Math.floor(received * 100 / release.size);
       if (percent !== lastPercent) {
         lastPercent = percent;
-        setUpdateState(true, `Загрузка обновления ${release.version}: ${percent}%`);
+        setUpdateState(true, `Загрузка обновления ${release.version}: ${percent}%`, false, percent);
       }
       callback(null, chunk);
     } });
